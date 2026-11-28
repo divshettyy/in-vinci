@@ -40,3 +40,13 @@ class Export(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParseArgsTests(unittest.TestCase):
+    def test_out_before_plan_is_not_taken_as_plan(self):
+        import export_ffmpeg as ef
+        self.assertEqual(ef._parse_args(["x", "--out", "o.mp4", "plans/a.json"]),
+                         ("plans/a.json", "o.mp4", False))
+        self.assertEqual(ef._parse_args(["x", "plans/a.json", "--run"]), ("plans/a.json", None, True))
+        with self.assertRaises(ValueError):
+            ef._parse_args(["x", "plans/a.json", "--out"])

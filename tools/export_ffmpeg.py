@@ -72,23 +72,49 @@ def build_command(plan, clips_dir, out, fps=None, assets=None):
     return cmd
 
 
+def _parse_args(argv):
+    """-> (plan_path|None, out|None, run). `--out` takes the next token, so it
+    can appear before the plan path without being mistaken for it."""
+    plan, out, run, i = None, None, False, 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--out":
+            if i + 1 >= len(argv):
+                raise ValueError("--out needs a path")
+            out = argv[i + 1]
+            i += 1
+        elif a == "--run":
+            run = True
+        elif not a.startswith("--") and plan is None:
+            plan = a
+        i += 1
+    return plan, out, run
+
+
 def main(argv):
-    args = [a for a in argv[1:] if not a.startswith("--")]
-    if not args:
+    try:
+        plan_path, out, run = _parse_args(argv)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    if not plan_path:
         print(__doc__)
         return 2
-    plan_path = args[0]
     with open(plan_path, encoding="utf-8") as f:
         plan = json.load(f)
-    out = "out/%s.mp4" % plan.get("slug", "reel")
-    if "--out" in argv:
-        out = argv[argv.index("--out") + 1]
+    out = out or "out/%s.mp4" % plan.get("slug", "reel")
+    clips_dir = os.path.join(ROOT, "clips")
     try:
-        cmd = build_command(plan, os.path.join(ROOT, "clips"), out)
+        cmd = build_command(plan, clips_dir, out)
     except KeyError as e:
         print("unknown asset id %s (not in download_clips.sh)" % e, file=sys.stderr)
         return 1
-    if "--run" in argv:
+    if run:
+        missing = sorted({c for c in cmd if c.startswith(clips_dir) and not os.path.isfile(c)})
+        if missing:
+            print("missing source clips (run download_clips.sh):\n  " + "\n  ".join(missing),
+                  file=sys.stderr)
+            return 1
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         return subprocess.call(cmd)
     print("#!/usr/bin/env bash\nmkdir -p %s\n%s" % (shlex.quote(os.path.dirname(out) or "."),
