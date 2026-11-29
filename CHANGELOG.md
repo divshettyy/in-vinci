@@ -3,6 +3,8 @@
 All notable changes to in-vinci (beat-synced phonk moto reel maker).
 
 ## [Unreleased]
+### Tests
+- Regression test: every committed plan must have a hard cut on its drop (or the nearest beat-grid point), so retimes can't silently lose the drop hit.
 ### Added (2026-11-28)
 - `engine/` now carries `reel_engine.py`, `contact_sheet.py` and the reel-builder `SKILL.md`
   (previously only referenced as external tooling).

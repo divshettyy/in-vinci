@@ -16,6 +16,23 @@ class CommittedPlans(unittest.TestCase):
             self.assertEqual(v.check_plan(plan, beats), [], os.path.basename(p))
 
 
+    def test_every_plan_has_a_cut_on_the_drop_beat(self):
+        """A phonk edit must land a hard cut on the drop (or its nearest beat)."""
+        tol = 1000 * v.TOLERANCE_FRAMES / v.FPS
+        for p in glob.glob(os.path.join(ROOT, "plans", "*.json")):
+            if p.endswith("_beats.json"):
+                continue
+            plan = json.load(open(p)); beats = json.load(open(p[:-5] + "_beats.json"))
+            if beats.get("drop_time") is None:
+                continue
+            da = v.drop_alignment_ms(plan, beats)
+            if da is not None and abs(da) <= tol:
+                continue
+            ba = v.drop_beat_alignment_ms(plan, beats)
+            self.assertTrue(ba is not None and abs(ba[1]) <= tol,
+                            "%s: no cut on the drop or its nearest beat" % os.path.basename(p))
+
+
 class SnapDrop(unittest.TestCase):
     def test_snaps_to_nearest_beat(self):
         self.assertEqual(sd.snap({"drop_time": 2.6, "beats": [1.0, 2.0, 3.0]}), 3.0)
