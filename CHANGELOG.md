@@ -3,6 +3,8 @@
 All notable changes to in-vinci (beat-synced phonk moto reel maker).
 
 ## [Unreleased]
+### Changed
+- Timeline preview now states how many cuts land off the beat per plan (or "all cuts on beat") and ships a viewport meta tag so it is readable on a phone. 2 new tests.
 ### Tests
 - Regression test: every committed plan must have a hard cut on its drop (or the nearest beat-grid point), so retimes can't silently lose the drop hit.
 ### Added (2026-11-28)

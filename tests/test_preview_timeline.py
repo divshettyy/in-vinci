@@ -14,6 +14,15 @@ class Timeline(unittest.TestCase):
         self.assertEqual([c["off_ms"] for c in m["cuts"]], [0.0, 0.0])
         self.assertEqual(m["drop"], 2.0)
 
+    def test_summary_reports_off_beat_cuts(self):
+        ok = pt.render_plan("a", pt.timeline_model(self.PLAN, self.BEATS))
+        self.assertIn("all cuts on beat", ok)
+        bad = pt.render_plan("b", pt.timeline_model(self.PLAN, {"beats": [0.0, 1.3, 2.4, 3.0]}))
+        self.assertIn("2 cuts off beat", bad)
+
+    def test_page_is_mobile_friendly(self):
+        self.assertIn("viewport", pt.build(os.path.join(ROOT, "plans")))
+
     def test_build_renders_committed_plans(self):
         html = pt.build(os.path.join(ROOT, "plans"))
         self.assertIn("<svg", html)

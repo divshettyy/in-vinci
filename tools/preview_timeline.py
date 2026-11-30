@@ -55,8 +55,12 @@ def render_plan(slug, m):
                      % (x(m["drop"]), x(m["drop"]) - 6, x(m["drop"]) + 6, m["drop"]))
     parts.append("</svg>")
     offs = [abs(c["off_ms"]) for c in m["cuts"] if c["off_ms"] is not None]
-    stat = "%d clips &middot; %.1fs &middot; max cut offset %s ms" % (
-        len(m["clips"]), m["total"], "%.0f" % max(offs) if offs else "n/a")
+    tol = 2 / FPS * 1000
+    off_beat = sum(1 for o in offs if o > tol)
+    stat = "%d clips &middot; %.1fs &middot; max cut offset %s ms &middot; %s" % (
+        len(m["clips"]), m["total"], "%.0f" % max(offs) if offs else "n/a",
+        "all cuts on beat" if offs and not off_beat else
+        ("%d cut%s off beat" % (off_beat, "" if off_beat == 1 else "s") if off_beat else "no beat data"))
     return "<section><h2>%s</h2><p>%s</p>%s</section>" % (html.escape(slug), stat, "".join(parts))
 
 
@@ -73,7 +77,8 @@ def build(plans_dir):
         with open(bp, encoding="utf-8") as f:
             beats = json.load(f)
         secs.append(render_plan(os.path.basename(p)[:-5], timeline_model(plan, beats)))
-    return ("<!doctype html><meta charset=utf-8><title>in-vinci timelines</title>"
+    return ("<!doctype html><html lang=en><meta charset=utf-8>"
+            "<meta name=viewport content=\"width=device-width,initial-scale=1\"><title>in-vinci timelines</title>"
             "<style>body{font:14px system-ui;background:#111;color:#eee;margin:16px}"
             "section{margin-bottom:20px}h2{margin:0;font-size:16px}p{margin:2px 0 6px;color:#aaa}</style>"
             "<h1>Cut timelines</h1><p>grey ticks = beats, blocks = clips, green/red = cut on/off beat, amber = drop</p>"
