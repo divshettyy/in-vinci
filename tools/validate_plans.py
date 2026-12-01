@@ -108,6 +108,21 @@ def pacing(plan, fps=FPS):
     }
 
 
+def source_reuse(plan, fps=FPS):
+    """Clips whose source range overlaps an earlier clip from the same asset
+    (viewers notice the same shot repeating). Returns a list of 1-based clip
+    numbers; informational only, since a small footage pool forces some reuse."""
+    seen, out = {}, []
+    for i, a in enumerate(plan.get("video_adds", []), 1):
+        s0 = float(a.get("sourceStartFromInSeconds", 0) or 0)
+        e0 = s0 + int(a.get("durationInFrames", 0)) / fps
+        prior = seen.setdefault(a.get("assetId"), [])
+        if any(s0 < pe and ps < e0 for ps, pe in prior):
+            out.append(i)
+        prior.append((s0, e0))
+    return out
+
+
 def drop_alignment_ms(plan, beats, fps=FPS):
     """Signed offset (ms) from the beat map's drop_time to the nearest internal
     cut, in plan time. A phonk edit should hit a cut ON the drop; None when the
@@ -185,6 +200,10 @@ def main(argv):
                     pc["clips"], pc["mean_s"], pc["min_s"], pc["max_s"],
                     "accelerating" if pc["accelerates"] else "not accelerating",
                     ", MONOTONE" if pc["monotone"] else ""))
+            reuse = source_reuse(plan)
+            if reuse:
+                print("      source reuse: %d clip(s) overlap earlier footage (%s)" % (
+                    len(reuse), ", ".join(map(str, reuse[:8])) + ("..." if len(reuse) > 8 else "")))
         for e in errs:
             print("      - " + e)
         bad += bool(errs)

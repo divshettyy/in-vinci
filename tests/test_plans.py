@@ -190,3 +190,16 @@ class Pacing(unittest.TestCase):
     def test_too_few_clips(self):
         self.assertIsNone(v.pacing(self.plan([30])))
         self.assertIsNone(v.pacing({}))
+
+
+class SourceReuse(unittest.TestCase):
+    def _add(self, asset, start, frames):
+        return {"assetId": asset, "sourceStartFromInSeconds": start, "durationInFrames": frames}
+
+    def test_detects_overlap_same_asset(self):
+        plan = {"video_adds": [self._add("a", 0, 30), self._add("a", 0.5, 30), self._add("b", 0, 30)]}
+        self.assertEqual(v.source_reuse(plan), [2])
+
+    def test_adjacent_ranges_not_reuse(self):
+        plan = {"video_adds": [self._add("a", 0, 30), self._add("a", 1.0, 30)]}
+        self.assertEqual(v.source_reuse(plan), [])

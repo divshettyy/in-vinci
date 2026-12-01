@@ -3,6 +3,8 @@
 All notable changes to in-vinci (beat-synced phonk moto reel maker).
 
 ## [Unreleased]
+### Added
+- `validate_plans.py --report` now lists clips that re-use overlapping source footage (informational). 2 new tests.
 ### Changed
 - Timeline preview now states how many cuts land off the beat per plan (or "all cuts on beat") and ships a viewport meta tag so it is readable on a phone. 2 new tests.
 ### Tests
