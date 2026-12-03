@@ -3,6 +3,8 @@
 All notable changes to in-vinci (beat-synced phonk moto reel maker).
 
 ## [Unreleased]
+### Added (2026-12-03)
+- `validate_plans.py` now fails plans whose reel outruns the beat map's audio window (after the start offset) or that use a negative `sourceStartFromInSeconds`. 3 new tests.
 ### Added
 - `validate_plans.py --report` now lists clips that re-use overlapping source footage (informational). 2 new tests.
 ### Changed

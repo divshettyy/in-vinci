@@ -35,6 +35,9 @@ def check_plan(plan, beats, fps=FPS, tol_frames=TOLERANCE_FRAMES):
         errs.append("total_frames %s != sum of clip frames %s" % (plan["total_frames"], sum(durs)))
     if plan.get("cut_count") is not None and plan["cut_count"] != len(adds):
         errs.append("cut_count %s != %d video_adds" % (plan["cut_count"], len(adds)))
+    neg = [i + 1 for i, a in enumerate(adds) if float(a.get("sourceStartFromInSeconds", 0) or 0) < 0]
+    if neg:
+        errs.append("clip(s) %s have a negative sourceStartFromInSeconds" % neg)
     cuts, acc = [], 0
     for d in durs[:-1]:
         acc += d
@@ -50,6 +53,12 @@ def check_plan(plan, beats, fps=FPS, tol_frames=TOLERANCE_FRAMES):
     if not beat_times:
         errs.append("beat map has no beats")
         return errs
+    # The reel must not outrun the audio window it was beat-mapped against.
+    window = beats.get("duration")
+    total_s = sum(durs) / fps
+    if window and total_s > float(window) - offset + 1.0 / fps:
+        errs.append("reel is %.2fs but only %.2fs of audio remains after the start offset"
+                    % (total_s, float(window) - offset))
     tol = tol_frames / fps
     for i, c in enumerate(cuts):
         nearest = min(abs(c - b) for b in beat_times)

@@ -203,3 +203,21 @@ class SourceReuse(unittest.TestCase):
     def test_adjacent_ranges_not_reuse(self):
         plan = {"video_adds": [self._add("a", 0, 30), self._add("a", 1.0, 30)]}
         self.assertEqual(v.source_reuse(plan), [])
+
+
+class AudioWindowAndSourceChecks(unittest.TestCase):
+    def _plan(self, frames, start=0):
+        return {"video_adds": [{"durationInFrames": f, "sourceStartFromInSeconds": start} for f in frames],
+                "audio_add": {"sourceStartFromInSeconds": 0.0}}
+
+    def test_reel_longer_than_audio_window_fails(self):
+        errs = v.check_plan(self._plan([30, 30, 30]), {"beats": [1.0, 2.0], "duration": 2.0})
+        self.assertTrue(any("audio remains" in e for e in errs))
+
+    def test_reel_within_window_ok(self):
+        errs = v.check_plan(self._plan([30, 30, 30]), {"beats": [1.0, 2.0], "duration": 3.0})
+        self.assertFalse(any("audio remains" in e for e in errs))
+
+    def test_negative_source_start_fails(self):
+        errs = v.check_plan(self._plan([30, 30], start=-1), {"beats": [1.0]})
+        self.assertTrue(any("negative" in e for e in errs))
