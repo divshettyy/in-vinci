@@ -24,8 +24,8 @@ MIN_CLIP_FRAMES = 4   # shorter than ~130 ms reads as a flicker/glitch, not a cu
 def check_plan(plan, beats, fps=FPS, tol_frames=TOLERANCE_FRAMES):
     """Return a list of human-readable problems (empty = good)."""
     errs = []
-    adds = plan.get("video_adds", [])
-    durs = [int(a.get("durationInFrames", 0)) for a in adds]
+    adds = plan.get("video_adds") or []
+    durs = [int(a.get("durationInFrames") or 0) for a in adds]
     if any(d <= 0 for d in durs):
         errs.append("clip with non-positive durationInFrames")
     short = [i + 1 for i, d in enumerate(durs) if 0 < d < MIN_CLIP_FRAMES]
@@ -56,7 +56,7 @@ def check_plan(plan, beats, fps=FPS, tol_frames=TOLERANCE_FRAMES):
     # The reel must not outrun the audio window it was beat-mapped against.
     window = beats.get("duration")
     total_s = sum(durs) / fps
-    if window and total_s > float(window) - offset + 1.0 / fps:
+    if window is not None and total_s > float(window) - offset + 1.0 / fps:
         errs.append("reel is %.2fs but only %.2fs of audio remains after the start offset"
                     % (total_s, float(window) - offset))
     tol = tol_frames / fps
@@ -123,9 +123,12 @@ def source_reuse(plan, fps=FPS):
     numbers; informational only, since a small footage pool forces some reuse."""
     seen, out = {}, []
     for i, a in enumerate(plan.get("video_adds", []), 1):
+        asset_id = a.get("assetId")
+        if not asset_id:
+            continue
         s0 = float(a.get("sourceStartFromInSeconds", 0) or 0)
         e0 = s0 + int(a.get("durationInFrames", 0)) / fps
-        prior = seen.setdefault(a.get("assetId"), [])
+        prior = seen.setdefault(asset_id, [])
         if any(s0 < pe and ps < e0 for ps, pe in prior):
             out.append(i)
         prior.append((s0, e0))
@@ -185,9 +188,9 @@ def main(argv):
         if not os.path.exists(bpath):
             print("SKIP %s (no beat map)" % os.path.basename(path))
             continue
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             plan = json.load(f)
-        with open(bpath) as f:
+        with open(bpath, encoding="utf-8") as f:
             beats = json.load(f)
         errs = check_plan(plan, beats)
         print("%s %s" % ("FAIL" if errs else "ok  ", os.path.basename(path)))

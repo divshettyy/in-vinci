@@ -9,15 +9,18 @@ download_clips.sh (plans store the first 10 hex chars of each asset UUID).
 
 Usage: python3 tools/export_ffmpeg.py plans/zora.json [--out out/zora.mp4] [--run]
 """
+import argparse
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1080, 1920
+DEFAULT_FPS = 30
 _ROW = re.compile(r"\[([\w.\-]+)\]=([0-9a-f]{8})-([0-9a-f]{4})")
 
 
@@ -28,11 +31,12 @@ def asset_map(script_path=None):
         return {a + b[:2]: name for name, a, b in _ROW.findall(f.read())}
 
 
-def video_filter(add, idx, fps):
-    """Filter-graph chain for one clip -> label [v<idx>]."""
+def video_filter(add, idx, fps, in_idx=None):
+    """Filter-graph chain for one clip -> label [v<idx>], reading input [in_idx:v]."""
+    src_idx = idx if in_idx is None else in_idx
     dur = add["durationInFrames"] / float(fps)
     ss = float(add.get("sourceStartFromInSeconds", 0))
-    f = "[%d:v]trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS," % (idx, ss, dur)
+    f = "[%d:v]trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS," % (src_idx, ss, dur)
     if add.get("width") and add.get("height"):
         # Plan scales the clip to width x height and offsets it by left/top
         # inside the canvas; equivalent to scale then crop at (-left, -top).
@@ -46,60 +50,61 @@ def video_filter(add, idx, fps):
 def build_command(plan, clips_dir, out, fps=None, assets=None):
     """Return the ffmpeg argv list for `plan`. Raises KeyError on unknown assets."""
     adds = plan["video_adds"]
-    fps = fps or round(plan["total_frames"] / plan["length_s"])
-    assets = assets or asset_map()
-    files, filters = [], []
+    total_frames = plan.get("total_frames")
+    if total_frames is None:
+        total_frames = sum(int(a["durationInFrames"]) for a in adds)
+    if not fps:
+        length_s = plan.get("length_s")
+        if length_s and float(length_s) > 0 and total_frames:
+            fps = round(total_frames / float(length_s)) or DEFAULT_FPS
+        else:
+            fps = plan.get("fps") or DEFAULT_FPS
+    if assets is None:
+        assets = asset_map()
+    file_idx, files, filters = {}, [], []
     for i, a in enumerate(adds):
-        name = assets[a["assetId"]]
-        files.append(os.path.join(clips_dir, name))
-        filters.append(video_filter(a, i, fps))
+        path = os.path.join(clips_dir, assets[a["assetId"]])
+        if path not in file_idx:
+            file_idx[path] = len(files)
+            files.append(path)
+        filters.append(video_filter(a, i, fps, in_idx=file_idx[path]))
     n = len(adds)
+    m = len(files)
     filters.append("".join("[v%d]" % i for i in range(n)) + "concat=n=%d:v=1:a=0[v]" % n)
     cmd = ["ffmpeg", "-y"]
     for f in files:
         cmd += ["-i", f]
     audio = plan.get("audio_add") or {}
+    audio_path = os.path.join(ROOT, plan.get("window") or "windows/%s_19s.mp3" % plan.get("slug", "reel"))
     cmd += ["-ss", "%.3f" % float(audio.get("sourceStartFromInSeconds", 0)),
-            "-i", os.path.join(ROOT, plan.get("window") or "windows/%s_19s.mp3" % plan["slug"])]
+            "-i", audio_path]
     af = []
     fade = float(audio.get("audioFadeOut", 0))
-    length = plan["total_frames"] / float(fps)
+    length = total_frames / float(fps)
     if fade > 0:
         af = ["-af", "afade=t=out:st=%.3f:d=%.3f" % (max(0.0, length - fade), fade)]
-    cmd += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "%d:a" % n]
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "%d:a" % m]
     cmd += af + ["-t", "%.3f" % length, "-c:v", "libx264", "-pix_fmt", "yuv420p",
                  "-crf", "18", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
     return cmd
 
 
+def _build_parser():
+    p = argparse.ArgumentParser(description="Render a cut plan locally with ffmpeg.")
+    p.add_argument("plan", help="path to cut plan JSON")
+    p.add_argument("--out", default=None, help="output MP4 path (default: out/<slug>.mp4)")
+    p.add_argument("--run", action="store_true", help="execute ffmpeg instead of printing script")
+    return p
+
+
 def _parse_args(argv):
-    """-> (plan_path|None, out|None, run). `--out` takes the next token, so it
-    can appear before the plan path without being mistaken for it."""
-    plan, out, run, i = None, None, False, 1
-    while i < len(argv):
-        a = argv[i]
-        if a == "--out":
-            if i + 1 >= len(argv):
-                raise ValueError("--out needs a path")
-            out = argv[i + 1]
-            i += 1
-        elif a == "--run":
-            run = True
-        elif not a.startswith("--") and plan is None:
-            plan = a
-        i += 1
-    return plan, out, run
+    """-> (plan_path, out|None, run) using argparse."""
+    ns = _build_parser().parse_args(argv[1:])
+    return ns.plan, ns.out, ns.run
 
 
 def main(argv):
-    try:
-        plan_path, out, run = _parse_args(argv)
-    except ValueError as e:
-        print(str(e), file=sys.stderr)
-        return 2
-    if not plan_path:
-        print(__doc__)
-        return 2
+    plan_path, out, run = _parse_args(argv)
     with open(plan_path, encoding="utf-8") as f:
         plan = json.load(f)
     out = out or "out/%s.mp4" % plan.get("slug", "reel")
@@ -110,10 +115,13 @@ def main(argv):
         print("unknown asset id %s (not in download_clips.sh)" % e, file=sys.stderr)
         return 1
     if run:
-        missing = sorted({c for c in cmd if c.startswith(clips_dir) and not os.path.isfile(c)})
+        if not shutil.which("ffmpeg"):
+            print("ffmpeg not found on PATH", file=sys.stderr)
+            return 1
+        inputs = [cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == "-i"]
+        missing = sorted({p for p in inputs if not os.path.isfile(p)})
         if missing:
-            print("missing source clips (run download_clips.sh):\n  " + "\n  ".join(missing),
-                  file=sys.stderr)
+            print("missing input files:\n  " + "\n  ".join(missing), file=sys.stderr)
             return 1
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         return subprocess.call(cmd)

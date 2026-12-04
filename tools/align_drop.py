@@ -13,10 +13,12 @@ otherwise the plan is left alone. boundaries_s is updated to match.
 Usage: python3 tools/align_drop.py [--check] [--max-shift N] [plans_dir]
   --check  report plans that would change, write nothing (exit 1 if any)
 """
+import argparse
 import glob
 import json
 import os
 import sys
+import tempfile
 
 FPS = 30.0
 MIN_CLIP_FRAMES = 4
@@ -74,40 +76,55 @@ def apply(plan, new_durs):
     return plan
 
 
+def _write_json_atomic(path, data):
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def _build_parser():
+    default_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plans")
+    p = argparse.ArgumentParser(description="Move the cut nearest the drop onto the drop beat.")
+    p.add_argument("plans_dir", nargs="?", default=default_dir,
+                   help="directory containing plan and beat JSON files")
+    p.add_argument("--check", action="store_true",
+                   help="report plans that would change, write nothing (exit 1 if any)")
+    p.add_argument("--max-shift", type=int, default=MAX_SHIFT,
+                   help="maximum cut shift in frames (default: %(default)s)")
+    return p
+
+
 def main(argv):
-    check = "--check" in argv
-    max_shift = MAX_SHIFT
-    args = []
-    it = iter(argv[1:])
-    for a in it:
-        if a == "--max-shift":
-            max_shift = int(next(it))
-        elif not a.startswith("--"):
-            args.append(a)
-    pdir = args[0] if args else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plans")
+    args = _build_parser().parse_args(argv[1:])
     changed = 0
-    for path in sorted(glob.glob(os.path.join(pdir, "*.json"))):
+    for path in sorted(glob.glob(os.path.join(args.plans_dir, "*.json"))):
         if path.endswith("_beats.json"):
             continue
         bpath = path[:-5] + "_beats.json"
         if not os.path.exists(bpath):
             continue
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             plan = json.load(f)
-        with open(bpath) as f:
+        with open(bpath, encoding="utf-8") as f:
             beats = json.load(f)
-        res = align(plan, beats, max_shift=max_shift)
+        res = align(plan, beats, max_shift=args.max_shift)
         if not res:
             continue
         new, info = res
         changed += 1
         print("%s cut %d: frame %d -> %d" % (os.path.basename(path), info["cut"], info["from"], info["to"]))
-        if not check:
+        if not args.check:
             apply(plan, new)
-            with open(path, "w") as f:
-                json.dump(plan, f, indent=1, ensure_ascii=False)
-                f.write("\n")
-    return 1 if (check and changed) else 0
+            _write_json_atomic(path, plan)
+    return 1 if (args.check and changed) else 0
 
 
 if __name__ == "__main__":

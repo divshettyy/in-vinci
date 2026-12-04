@@ -15,6 +15,7 @@ import glob
 import json
 import os
 import sys
+import tempfile
 
 FPS = 30.0
 
@@ -33,6 +34,20 @@ def retime(plan, fps=FPS):
     return durs
 
 
+def _write_json_atomic(path, data):
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 def main(argv):
     check = "--check" in argv
     args = [a for a in argv[1:] if not a.startswith("--")]
@@ -41,7 +56,7 @@ def main(argv):
     for path in sorted(glob.glob(os.path.join(pdir, "*.json"))):
         if path.endswith("_beats.json"):
             continue
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             plan = json.load(f)
         durs = retime(plan)
         if durs is None:
@@ -55,9 +70,7 @@ def main(argv):
         if not check:
             for a, d in zip(plan["video_adds"], durs):
                 a["durationInFrames"] = d
-            with open(path, "w") as f:
-                json.dump(plan, f, indent=1, ensure_ascii=False)
-                f.write("\n")
+            _write_json_atomic(path, plan)
     return 1 if (check and changed) else 0
 
 

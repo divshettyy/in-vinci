@@ -1,8 +1,12 @@
+import contextlib
 import glob
+import io
 import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -18,7 +22,8 @@ class Export(unittest.TestCase):
     def test_every_plan_resolves_and_cuts_match(self):
         m = ef.asset_map()
         for p in glob.glob(os.path.join(ROOT, "plans", "*.json")):
-            plan = json.load(open(p))
+            with open(p, encoding="utf-8") as f:
+                plan = json.load(f)
             if "video_adds" not in plan:
                 continue
             cmd = ef.build_command(plan, "clips", "o.mp4", assets=m)
@@ -37,16 +42,69 @@ class Export(unittest.TestCase):
         with self.assertRaises(KeyError):
             ef.build_command(plan, "clips", "o.mp4", assets={})
 
+    def test_zero_and_missing_length_s_fall_back_to_default_fps(self):
+        assets = {"aaaa": "clip_a.mp4"}
+        for extra in ({}, {"length_s": 0}, {"length_s": 0.0, "total_frames": 30}):
+            plan = {"video_adds": [{"assetId": "aaaa", "durationInFrames": 30}], "window": "w.mp3"}
+            plan.update(extra)
+            cmd = ef.build_command(plan, "clips", "o.mp4", assets=assets)
+            fc = cmd[cmd.index("-filter_complex") + 1]
+            self.assertIn("fps=30,", fc)
+            self.assertEqual(cmd[cmd.index("-t") + 1], "1.000")
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_deduplicates_repeated_source_inputs(self):
+        assets = {"aaaa": "a.mp4", "bbbb": "b.mp4"}
+        plan = {
+            "video_adds": [
+                {"assetId": "aaaa", "durationInFrames": 15, "sourceStartFromInSeconds": 0.0},
+                {"assetId": "bbbb", "durationInFrames": 15, "sourceStartFromInSeconds": 1.0},
+                {"assetId": "aaaa", "durationInFrames": 15, "sourceStartFromInSeconds": 2.0},
+            ],
+            "total_frames": 45,
+            "length_s": 1.5,
+            "window": "w.mp3",
+        }
+        cmd = ef.build_command(plan, "clips", "o.mp4", assets=assets)
+        inputs = [cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == "-i"]
+        self.assertEqual(inputs, [os.path.join("clips", "a.mp4"), os.path.join("clips", "b.mp4"),
+                                  os.path.join(ef.ROOT, "w.mp3")])
+        fc = cmd[cmd.index("-filter_complex") + 1]
+        self.assertIn("[0:v]trim=start=0.000", fc)
+        self.assertIn("[1:v]trim=start=1.000", fc)
+        self.assertIn("[0:v]trim=start=2.000", fc)
+        self.assertIn("[v2]concat=n=3", fc)
+        self.assertIn("2:a", cmd)
+
+    def test_run_checks_ffmpeg_and_input_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan_path = os.path.join(d, "p.json")
+            with open(plan_path, "w", encoding="utf-8") as f:
+                json.dump({"video_adds": [{"assetId": "f8fa989cdb", "durationInFrames": 15}],
+                           "total_frames": 15, "length_s": 0.5, "window": "missing.mp3"}, f)
+            with contextlib.redirect_stderr(io.StringIO()):
+                with mock.patch("shutil.which", return_value=None), \
+                     mock.patch("subprocess.call") as sub_call:
+                    self.assertEqual(ef.main(["x", plan_path, "--run"]), 1)
+                    sub_call.assert_not_called()
+                with mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"), \
+                     mock.patch("subprocess.call") as sub_call:
+                    self.assertEqual(ef.main(["x", plan_path, "--run"]), 1)
+                    sub_call.assert_not_called()
 
 
 class ParseArgsTests(unittest.TestCase):
     def test_out_before_plan_is_not_taken_as_plan(self):
-        import export_ffmpeg as ef
         self.assertEqual(ef._parse_args(["x", "--out", "o.mp4", "plans/a.json"]),
                          ("plans/a.json", "o.mp4", False))
         self.assertEqual(ef._parse_args(["x", "plans/a.json", "--run"]), ("plans/a.json", None, True))
-        with self.assertRaises(ValueError):
-            ef._parse_args(["x", "plans/a.json", "--out"])
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                ef._parse_args(["x", "plans/a.json", "--out"])
+            with self.assertRaises(SystemExit):
+                ef._parse_args(["x"])
+            with self.assertRaises(SystemExit):
+                ef._parse_args(["x", "plans/a.json", "--bogus"])
+
+
+if __name__ == "__main__":
+    unittest.main()

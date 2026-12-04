@@ -1,4 +1,4 @@
-import glob, json, os, sys, unittest
+import contextlib, glob, io, json, os, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import validate_plans as v
@@ -12,7 +12,10 @@ class CommittedPlans(unittest.TestCase):
         for p in glob.glob(os.path.join(ROOT, "plans", "*.json")):
             if p.endswith("_beats.json"):
                 continue
-            plan = json.load(open(p)); beats = json.load(open(p[:-5] + "_beats.json"))
+            with open(p, encoding="utf-8") as f:
+                plan = json.load(f)
+            with open(p[:-5] + "_beats.json", encoding="utf-8") as f:
+                beats = json.load(f)
             self.assertEqual(v.check_plan(plan, beats), [], os.path.basename(p))
 
 
@@ -22,7 +25,10 @@ class CommittedPlans(unittest.TestCase):
         for p in glob.glob(os.path.join(ROOT, "plans", "*.json")):
             if p.endswith("_beats.json"):
                 continue
-            plan = json.load(open(p)); beats = json.load(open(p[:-5] + "_beats.json"))
+            with open(p, encoding="utf-8") as f:
+                plan = json.load(f)
+            with open(p[:-5] + "_beats.json", encoding="utf-8") as f:
+                beats = json.load(f)
             if beats.get("drop_time") is None:
                 continue
             da = v.drop_alignment_ms(plan, beats)
@@ -44,7 +50,8 @@ class SnapDrop(unittest.TestCase):
 
     def test_committed_maps_are_snapped(self):
         for p in glob.glob(os.path.join(ROOT, "plans", "*_beats.json")):
-            b = json.load(open(p))
+            with open(p, encoding="utf-8") as f:
+                b = json.load(f)
             self.assertEqual(b.get("drop_time_beat"), sd.snap(b), os.path.basename(p))
 
 
@@ -168,10 +175,6 @@ class DropBeatAlignment(unittest.TestCase):
         self.assertIsNone(v.drop_beat_alignment_ms(self.PLAN, {"beats": [1.0]}))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Pacing(unittest.TestCase):
     @staticmethod
     def plan(durs):
@@ -221,3 +224,54 @@ class AudioWindowAndSourceChecks(unittest.TestCase):
     def test_negative_source_start_fails(self):
         errs = v.check_plan(self._plan([30, 30], start=-1), {"beats": [1.0]})
         self.assertTrue(any("negative" in e for e in errs))
+
+    def test_zero_audio_duration_fails(self):
+        errs = v.check_plan(self._plan([30, 30]), {"beats": [1.0], "duration": 0})
+        self.assertTrue(any("audio remains" in e for e in errs))
+
+    def test_source_reuse_ignores_missing_asset_id(self):
+        plan = {"video_adds": [{"durationInFrames": 30}, {"durationInFrames": 30}]}
+        self.assertEqual(v.source_reuse(plan), [])
+
+
+class ToolCliAndAtomicWrites(unittest.TestCase):
+    def test_align_drop_cli_check_and_atomic_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "demo.json")
+            bp = os.path.join(d, "demo_beats.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"phase": 0.0, "video_adds": [{"durationInFrames": 30}] * 4,
+                           "boundaries_s": [0.0, 1.0, 2.0, 3.0, 4.0]}, f)
+            with open(bp, "w", encoding="utf-8") as f:
+                json.dump({"beats": [1.0, 2.0, 2.4, 3.0], "drop_time": 2.4}, f)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ad.main(["align_drop.py", "--check", "--max-shift", "15", d]), 1)
+                self.assertEqual(ad.main(["align_drop.py", "--max-shift", "15", d]), 0)
+                self.assertEqual(ad.main(["align_drop.py", "--check", d]), 0)
+            with open(p, encoding="utf-8") as f:
+                updated = json.load(f)
+            self.assertEqual([a["durationInFrames"] for a in updated["video_adds"]], [30, 42, 18, 30])
+            self.assertEqual(sorted(os.listdir(d)), ["demo.json", "demo_beats.json"])
+
+    def test_align_drop_argparse_rejects_bad_flag(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ad.main(["align_drop.py", "--max-shift"])
+
+    def test_retime_plans_cli_check_and_atomic_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "demo.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"boundaries_s": [0.0, 0.43, 0.86, 1.29, 1.72], "total_frames": 52,
+                           "video_adds": [{"durationInFrames": x} for x in (14, 12, 14, 12)]}, f)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(r.main(["retime_plans.py", "--check", d]), 1)
+                self.assertEqual(r.main(["retime_plans.py", d]), 0)
+                self.assertEqual(r.main(["retime_plans.py", "--check", d]), 0)
+            with open(p, encoding="utf-8") as f:
+                updated = json.load(f)
+            self.assertEqual([a["durationInFrames"] for a in updated["video_adds"]], [13, 13, 13, 13])
+            self.assertEqual(os.listdir(d), ["demo.json"])
+
+
+if __name__ == "__main__":
+    unittest.main()

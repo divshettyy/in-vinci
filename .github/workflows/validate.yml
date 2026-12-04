@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Validate plan/beat JSON is well-formed and has required keys
         run: |
           python3 - <<'PY'
@@ -18,7 +21,7 @@ jobs:
 
           def load(path):
               try:
-                  return json.loads(path.read_text())
+                  return json.loads(path.read_text(encoding="utf-8"))
               except Exception as e:
                   errors.append(f"{path}: invalid JSON ({e})")
                   return None
