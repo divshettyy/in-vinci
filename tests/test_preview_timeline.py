@@ -20,6 +20,16 @@ class Timeline(unittest.TestCase):
         bad = pt.render_plan("b", pt.timeline_model(self.PLAN, {"beats": [0.0, 1.3, 2.4, 3.0]}))
         self.assertIn("2 cuts off beat", bad)
 
+    def test_missing_beats_have_no_measured_offset(self):
+        page = pt.render_plan("no beats", pt.timeline_model(self.PLAN, {"beats": []}))
+        self.assertIn("cut: no beat reference", page)
+        self.assertNotIn("cut +0.0 ms", page)
+
+    def test_two_frame_tolerance_uses_the_plan_frame_rate(self):
+        plan = {"video_adds": [{"durationInFrames": 60}] * 2}
+        model = pt.timeline_model(plan, {"beats": [1.05]}, fps=60)
+        self.assertIn("1 cut off beat", pt.render_plan("60fps", model))
+
     def test_page_is_mobile_friendly(self):
         self.assertIn("viewport", pt.build(os.path.join(ROOT, "plans")))
 

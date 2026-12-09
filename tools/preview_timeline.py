@@ -33,7 +33,7 @@ def timeline_model(plan, beats, fps=FPS):
         cuts.append({"t": t, "off_ms": None if near is None else round((t - near) * 1000, 1)})
     drop = beats.get("drop_time_beat", beats.get("drop_time"))
     drop = None if drop is None or not (0 <= drop - offset <= total) else round(drop - offset, 3)
-    return {"total": total, "clips": clips, "cuts": cuts, "beats": bt, "drop": drop}
+    return {"fps": fps, "total": total, "clips": clips, "cuts": cuts, "beats": bt, "drop": drop}
 
 
 def render_plan(slug, m):
@@ -46,16 +46,21 @@ def render_plan(slug, m):
         fill = "#3b82f6" if i % 2 == 0 else "#6366f1"
         parts.append('<rect x="%.1f" y="26" width="%.1f" height="36" fill="%s"><title>clip %d: %d frames</title></rect>'
                      % (x(c["start"]), max(1, x(c["end"]) - x(c["start"]) - 1), fill, i + 1, c["frames"]))
+    tol = 2 / m.get("fps", FPS) * 1000
     for c in m["cuts"]:
-        bad = c["off_ms"] is not None and abs(c["off_ms"]) > 2 / FPS * 1000
-        parts.append('<line x1="%.1f" x2="%.1f" y1="22" y2="66" stroke="%s" stroke-width="2"><title>cut %+.1f ms from beat</title></line>'
-                     % (x(c["t"]), x(c["t"]), "#ef4444" if bad else "#22c55e", c["off_ms"] or 0))
+        bad = c["off_ms"] is not None and abs(c["off_ms"]) > tol
+        color = "#ef4444" if bad else "#22c55e"
+        if c["off_ms"] is None:
+            color, label = "#888", "cut: no beat reference"
+        else:
+            label = "cut %+.1f ms from beat" % c["off_ms"]
+        parts.append('<line x1="%.1f" x2="%.1f" y1="22" y2="66" stroke="%s" stroke-width="2"><title>%s</title></line>'
+                     % (x(c["t"]), x(c["t"]), color, label))
     if m["drop"] is not None:
         parts.append('<polygon points="%.1f,70 %.1f,86 %.1f,86" fill="#f59e0b"><title>drop %.3fs</title></polygon>'
                      % (x(m["drop"]), x(m["drop"]) - 6, x(m["drop"]) + 6, m["drop"]))
     parts.append("</svg>")
     offs = [abs(c["off_ms"]) for c in m["cuts"] if c["off_ms"] is not None]
-    tol = 2 / FPS * 1000
     off_beat = sum(1 for o in offs if o > tol)
     stat = "%d clips &middot; %.1fs &middot; max cut offset %s ms &middot; %s" % (
         len(m["clips"]), m["total"], "%.0f" % max(offs) if offs else "n/a",
