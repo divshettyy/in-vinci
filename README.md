@@ -7,8 +7,7 @@
 Turns slowed-phonk tracks + vertical moto footage into 9:16 Instagram reels,
 with every cut landing on a detected beat.
 
-> Demo: _add a link or embed here once a reel is published (e.g. Instagram
-> permalink or a GIF preview of `Reel5_Phonk_v2.mp4`)._
+Preview the included cut plans with `python3 tools/preview_timeline.py`. Open `timeline.html` to inspect clip boundaries, beat markers and the drop before rendering any footage.
 
 ## Pipeline
 
