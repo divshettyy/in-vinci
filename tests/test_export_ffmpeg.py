@@ -36,6 +36,16 @@ class Export(unittest.TestCase):
         self.assertIn("trim=start=2.000:duration=1.000", f)
         self.assertIn("scale=1166:2074,crop=1080:1920:43:77", f)
 
+    def test_frame_totals_and_cut_lengths_are_checked_before_encoding(self):
+        for value in (0, -1, 1.5, False, "30", None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "integer frame"):
+                ef.build_command({"video_adds": [{"assetId": "a", "durationInFrames": value}]},
+                                 "clips", "out.mp4", assets={"a": "a.mp4"})
+        with self.assertRaisesRegex(ValueError, "sum of the cuts"):
+            ef.build_command({"total_frames": 50,
+                              "video_adds": [{"assetId": "a", "durationInFrames": 49}]},
+                             "clips", "out.mp4", assets={"a": "a.mp4"})
+
     def test_unknown_asset(self):
         plan = {"video_adds": [{"assetId": "zzzz", "durationInFrames": 3}], "total_frames": 3,
                 "length_s": 0.1, "window": "w.mp3"}

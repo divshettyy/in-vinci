@@ -165,3 +165,17 @@ the MIT license below — supply your own tracks and footage to run the pipeline
 
 Code and pipeline data: [MIT](LICENSE). Committed sample media is excluded —
 see [Media & copyright](#media--copyright) above.
+
+### Verify export timing offline
+
+Run `python -m unittest discover -s tests -p test_long_export.py` with FFmpeg
+and FFprobe on PATH. The test encodes a 100.1-second edit at 30000/1001 fps
+using two generated color clips at 24 and 25 fps. It decodes every output
+frame and checks all 120 cut lengths plus audio duration. The long fixture
+uses 64 × 96 frames to keep runtime low. The separate short integration
+tests render at 1080 × 1920.
+
+Each cut needs a positive integer frame count. A supplied total must equal
+the sum of the cuts. The exporter allows up to two repeated edge frames
+to compensate for source time rounding. Ensure the source contains the
+requested footage. This allowance cannot restore missing media.
