@@ -10,6 +10,7 @@ download_clips.sh (plans store the first 10 hex chars of each asset UUID).
 Usage: python3 tools/export_ffmpeg.py plans/zora.json [--out out/zora.mp4] [--run]
 """
 import argparse
+from fractions import Fraction
 import json
 import os
 import re
@@ -44,7 +45,7 @@ def video_filter(add, idx, fps, in_idx=None):
         f += "scale=%d:%d,crop=%d:%d:%d:%d," % (add["width"], add["height"], W, H, x, y)
     else:
         f += "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d," % (W, H, W, H)
-    return f + "fps=%g,setsar=1[v%d]" % (fps, idx)
+    return f + "fps=%s,setsar=1[v%d]" % (fps, idx)
 
 
 def build_command(plan, clips_dir, out, fps=None, assets=None):
@@ -53,12 +54,21 @@ def build_command(plan, clips_dir, out, fps=None, assets=None):
     total_frames = plan.get("total_frames")
     if total_frames is None:
         total_frames = sum(int(a["durationInFrames"]) for a in adds)
-    if not fps:
+    # The recorded window can be rounded to centiseconds. Infer an integer
+    # rate only for legacy plans with no explicit timebase.
+    if fps is None:
+        fps = plan.get("fps")
+    if fps is None:
         length_s = plan.get("length_s")
+        fps = DEFAULT_FPS
         if length_s and float(length_s) > 0 and total_frames:
             fps = round(total_frames / float(length_s)) or DEFAULT_FPS
-        else:
-            fps = plan.get("fps") or DEFAULT_FPS
+    try:
+        fps = Fraction(str(fps)).limit_denominator(100000)
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError("invalid frame rate, expected a positive number or ratio") from exc
+    if fps <= 0 or fps.numerator > 2**31 - 1:
+        raise ValueError("frame rate is outside the supported range")
     if assets is None:
         assets = asset_map()
     file_idx, files, filters = {}, [], []
@@ -111,6 +121,9 @@ def main(argv):
     clips_dir = os.path.join(ROOT, "clips")
     try:
         cmd = build_command(plan, clips_dir, out)
+    except ValueError as exc:
+        print("invalid plan: %s" % exc, file=sys.stderr)
+        return 1
     except KeyError as e:
         print("unknown asset id %s (not in download_clips.sh)" % e, file=sys.stderr)
         return 1

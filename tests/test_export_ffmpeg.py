@@ -52,6 +52,23 @@ class Export(unittest.TestCase):
             self.assertIn("fps=30,", fc)
             self.assertEqual(cmd[cmd.index("-t") + 1], "1.000")
 
+    def test_explicit_rate_takes_priority_over_rounded_window(self):
+        for rate in (30000 / 1001, "30000/1001"):
+            plan = {"video_adds": [{"assetId": "a", "durationInFrames": 3000}],
+                    "length_s": 100.1, "fps": rate}
+            cmd = ef.build_command(plan, "clips", "o.mp4", assets={"a": "a.mp4"})
+            self.assertIn("fps=30000/1001,", cmd[cmd.index("-filter_complex") + 1])
+            self.assertEqual(cmd[cmd.index("-t") + 1], "100.100")
+            forced = ef.build_command(plan, "clips", "o.mp4", fps=25, assets={"a": "a.mp4"})
+            self.assertEqual(forced[forced.index("-t") + 1], "120.000")
+
+    def test_invalid_explicit_rate_is_rejected(self):
+        for rate in (False, 0, -3, "0/1", "25/0", "nan", float("inf"), "bad"):
+            with self.subTest(rate=rate), self.assertRaisesRegex(ValueError, "frame rate"):
+                ef.build_command({"video_adds": [{"assetId": "a", "durationInFrames": 2}],
+                                  "length_s": 1, "fps": rate}, "clips", "o.mp4",
+                                 assets={"a": "a.mp4"})
+
     def test_deduplicates_repeated_source_inputs(self):
         assets = {"aaaa": "a.mp4", "bbbb": "b.mp4"}
         plan = {
