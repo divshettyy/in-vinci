@@ -1,12 +1,61 @@
 # in-vinci — beat-synced phonk moto reel maker
 
+[![Validate](https://github.com/divshettyy/in-vinci/actions/workflows/validate.yml/badge.svg)](https://github.com/divshettyy/in-vinci/actions/workflows/validate.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+
 Turns slowed-phonk tracks + vertical moto footage into 9:16 Instagram reels,
 with every cut landing on a detected beat.
 
-> Demo: _add a link or embed here once a reel is published (e.g. Instagram
-> permalink or a GIF preview of `Reel5_Phonk_v2.mp4`)._
+Preview the included cut plans with `python3 tools/preview_timeline.py`. Open `timeline.html` to inspect clip boundaries, beat markers and the drop before rendering any footage.
 
-## Pipeline
+## Local trend-aware ride editor
+
+Run from the repository root with Python 3.11+, FFmpeg and FFprobe. Supply
+your own footage and a soundtrack window matching its beat map. Each command
+uses a **new output directory**. Keep personal files and results outside Git.
+
+```sh
+# Learn framing and pacing from an example you can use
+python -m tools.ride_edit ../ride-clips plans/zora_beats.json ../ride-cut \
+  --reference ../reference.mp4 --music ../zora_19s.mp3
+
+# Refresh YouTube signals before editing (set YOUTUBE_API_KEY in the environment)
+python -m tools.ride_edit ../ride-clips plans/zora_beats.json ../current-cut \
+  --live --region IN --query "motorcycle offroad edit #shorts" --music ../zora_19s.mp3
+
+# Offline plan only
+python -m tools.ride_edit ../ride-clips plans/zora_beats.json ../preview --style phonk
+python tools/validate_plans.py --report ../preview
+python tools/preview_timeline.py ../preview -o ../preview/timeline.html
+```
+
+- **Reference** samples the first 90 seconds at 10 fps and estimates shot lengths
+  and letterboxing. It snaps those lengths to your beat grid and forces a cut at
+  the mapped drop beat. Fast camera moves can look like scene changes.
+- **Live** queries YouTube Data API v3 on each invocation. It samples up to 50
+  recent results from the last 14 days, filters to 6–90 seconds and scores
+  title cues by views per day and recency, with one vote per channel.
+  At least three channels and a winning share above 45% are required.
+  Weak evidence selects phonk and records fallback=true in ride.json.
+  Missing credentials or a failed request stop the run. Enable the API for
+  your key and allow quota for search.list and videos.list. Only the query,
+  region and API requests go online. This is a title-based popularity proxy,
+  not an Instagram feed, audio recognition or a guarantee of virality.
+- **Styles** include fast phonk, longer POV takes and a cinematic wide strip
+  with warm, monochrome and natural colour sections. Override with --style
+  instead of --live or --reference. Use a local export for an Instagram reference.
+- **Footage** is sampled at 4 fps for the first two minutes per MP4, MOV or
+  MKV. Motion, detail and exposure guide selection. The editor discourages
+  consecutive takes from one file and excludes overlapping intervals.
+  Use separate raw takes. Review centre crops and story continuity by eye.
+- **Outputs** are ride.json with trend evidence, ride_beats.json, and ride.mp4
+  (1080×1920 at 30 fps) when --music is given. The final beat ends the cut.
+  Music is supplied separately, source camera audio is muted and no audio
+  is downloaded. Use the beat map for the exact window you supply. A map needs
+  duration and increasing beats in seconds, with optional drop_time_beat.
+
+## Original ChatCut pipeline
 
 ```
 track.mp3 ──▶ beat detection (librosa) ──▶ beats/*.json (tempo + beat times)
@@ -41,7 +90,7 @@ source clips ──▶ clip profiling ──▶ clip_analysis/clips.json
 **What's actually in this repo:** the beat-detection and render steps run via
 external tooling (a local `librosa` script and a ChatCut composite job) that
 are *not* committed here — only their data outputs (`beats/`, `plans/`,
-`windows/`, `clip_analysis/`) are. The one committed, runnable script is
+`windows/`, `clip_analysis/`) are. The original source retrieval script is
 `download_clips.sh`, which re-fetches the source clips referenced by the cut
 plans.
 
@@ -135,15 +184,12 @@ before a fresh render. See `CHANGELOG.md` for history.
 
 ## Media & copyright
 
-The committed audio samples (`track_santafe_19s.mp3`, `windows/*.mp3`) are
-short (~19s) excerpts of third-party slowed-phonk tracks, used here only to
-demonstrate the beat-detection/cut-plan pipeline. The sample render
-(`Reel5_Phonk_v2.mp4`) likewise combines a licensed/third-party track with
-footage from the source clip pool. **These are not released under the MIT
-license below** and should not be redistributed as standalone media — treat
-them as pipeline-demo artifacts, not licensed assets. The source moto clips
-themselves are not committed at all (`clips/` is gitignored) and must be
-supplied by whoever owns/has rights to that footage.
+Audio and video media are **not committed** to this repo. The pipeline expects
+third-party slowed-phonk tracks (referenced by name in `plans/*.json`) and moto
+footage to be supplied locally by whoever owns or has rights to them. Audio
+windows (`windows/*.mp3`), rendered reels (`*.mp4`), and the source clip pool
+(`clips/`) are all gitignored. None of that third-party media is released under
+the MIT license below — supply your own tracks and footage to run the pipeline.
 
 ## Tools
 
