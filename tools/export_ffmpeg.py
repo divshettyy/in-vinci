@@ -78,11 +78,15 @@ def build_command(plan, clips_dir, out, fps=None, assets=None):
     audio_path = os.path.join(ROOT, plan.get("window") or "windows/%s_19s.mp3" % plan.get("slug", "reel"))
     cmd += ["-ss", "%.3f" % float(audio.get("sourceStartFromInSeconds", 0)),
             "-i", audio_path]
-    af = []
+    filters_af = []
+    if audio.get("loudnorm"):
+        # One-pass loudness normalization for social playback (-14 LUFS).
+        filters_af.append("loudnorm=I=-14:TP=-1.5:LRA=11")
     fade = float(audio.get("audioFadeOut", 0))
     length = total_frames / float(fps)
     if fade > 0:
-        af = ["-af", "afade=t=out:st=%.3f:d=%.3f" % (max(0.0, length - fade), fade)]
+        filters_af.append("afade=t=out:st=%.3f:d=%.3f" % (max(0.0, length - fade), fade))
+    af = ["-af", ",".join(filters_af)] if filters_af else []
     cmd += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "%d:a" % m]
     cmd += af + ["-t", "%.3f" % length, "-c:v", "libx264", "-pix_fmt", "yuv420p",
                  "-crf", "18", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
