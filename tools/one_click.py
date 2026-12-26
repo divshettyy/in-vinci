@@ -29,6 +29,7 @@ import wave
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import export_ffmpeg  # noqa: E402
+import smart_crop  # noqa: E402
 
 STYLES = ("phonk", "cinematic", "lofi", "balanced")
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi")
@@ -57,11 +58,25 @@ def convert_engine_plan(engine_plan, track_path):
     the clip filename, so no ChatCut asset table is involved.
     """
     fps = int(engine_plan.get("timeline_fps") or 30)
-    adds = [{
-        "assetId": cut["clip"],
-        "sourceStartFromInSeconds": float(cut.get("source_start_s", 0)),
-        "durationInFrames": int(cut["duration_frames"]),
-    } for cut in engine_plan.get("cuts", [])]
+    adds = []
+    for cut in engine_plan.get("cuts", []):
+        add = {
+            "assetId": cut["clip"],
+            "sourceStartFromInSeconds": float(cut.get("source_start_s", 0)),
+            "durationInFrames": int(cut["duration_frames"]),
+        }
+        # Smart crop: only when the cut carries a subject hint and source
+        # size; geometry only (no subject detection claimed). A bad hint
+        # keeps the centre crop and is named, never fails the plan.
+        if cut.get("subject") and cut.get("source_width") and cut.get("source_height"):
+            try:
+                crop = smart_crop.smart_crop(
+                    cut["source_width"], cut["source_height"], cut["subject"])
+                for key in ("width", "height", "left", "top"):
+                    add[key] = crop[key]
+            except ValueError as exc:
+                add["smart_crop_error"] = str(exc)
+        adds.append(add)
     if not adds:
         raise ValueError("engine plan has no cuts")
     total = sum(a["durationInFrames"] for a in adds)
@@ -200,6 +215,8 @@ def run(args):
         "render_script": script_path,
         "output_mp4": out_mp4,
         "rendered": False,
+        "safe_zone": smart_crop.safe_zone(),
+        "overlay_bottom": smart_crop.place_overlay(600, 120, "bottom"),
         "alternates": _alternate_plans(args, args.out_dir),
         **caption_suggestion(args.style, engine_plan.get("tempo") or 0),
     }
