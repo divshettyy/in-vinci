@@ -1,0 +1,21 @@
+# in-vinci dependencies
+#
+# The tools in tools/ (validate_plans, retime_plans, preview_timeline,
+# export_ffmpeg, snap_drop, align_drop) use only the Python standard library.
+# They also need the system binaries ffmpeg/ffprobe for rendering/probing.
+#
+# engine/reel_engine.py requires numpy; without it the engine exits.
+numpy
+
+# Optional accelerators for engine/reel_engine.py. The engine runs without
+# them (ffmpeg/numpy fallbacks), with reduced quality:
+#   librosa         - beat tracking + onset/drop detection
+#                     (fallback: FFT spectral-flux beat grid)
+#   opencv-python   - per-frame sharpness/motion/luma metrics
+#                     (fallback: ffmpeg gray-frame motion/luma, no sharpness)
+#   scenedetect     - PySceneDetect shot boundaries
+#                     (fallback: whole clip treated as one shot)
+# Uncomment to install the full-quality path:
+# librosa
+# opencv-python
+# scenedetect

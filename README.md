@@ -12,41 +12,49 @@ Preview the included cut plans with `python3 tools/preview_timeline.py`. Open `t
 ## Pipeline
 
 ```
-track.mp3 ──▶ beat detection (librosa) ──▶ beats/*.json (tempo + beat times)
+track.mp3 ──▶ engine/reel_engine.py beats ──▶ beats/*.json (tempo + beat times)
+                                              │
+source clips ──▶ engine/reel_engine.py analyze ──▶ clip_analysis/clips.json
+      (shot splits, quality, slow-mo flags)   │
+                                              ▼
+                     engine/reel_engine.py plan ──▶ beat-aligned cut plan
                                               │
                                               ▼
-                                  19s hook window ──▶ windows/*_19s.mp3
-                                              │
-source clips ──▶ clip profiling ──▶ clip_analysis/clips.json
-      (shot splits, rotation, slow-mo flags)  │
-                                              ▼
-                              beat-aligned cut plan ──▶ plans/<slug>.json
-                                              │
-                                              ▼
-                        render (ChatCut composite) ──▶ final 9:16 .mp4
+                     tools/export_ffmpeg.py ──▶ final 9:16 .mp4 (local ffmpeg)
 ```
 
-1. **Beat detection** — `librosa` analyses each track; tempo + beat
+1. **Beat detection** — `engine/reel_engine.py beats` analyses each track
+   (librosa when installed, with an FFT spectral-flux fallback); tempo + beat
    timestamps are saved to `beats/` (raw) and `plans/<slug>_beats.json`
    (per-track; see also the `beats_santafe.json` sample at repo root).
-2. **Window cut** — a ~19s hook window of each track is exported to
-   `windows/<slug>_19s.mp3`.
-3. **Clip analysis** — source moto clips are profiled (duration, fps,
-   rotation, shot boundaries, slow-mo detection) into
-   `clip_analysis/clips.json`.
-4. **Cut plan** — `plans/<slug>.json` describes the edit as a list of
+2. **Clip analysis** — `engine/reel_engine.py analyze` profiles source moto
+   clips (duration, fps, rotation, shot boundaries, slow-mo, sharpness /
+   motion / exposure quality gate) into `clip_analysis/clips.json`.
+   OpenCV and PySceneDetect improve this step when installed; without them
+   the engine falls back to ffmpeg frame sampling and whole-clip shots.
+3. **Cut plan** — `engine/reel_engine.py plan` builds a hook-first,
+   beat-locked plan in phonk / cinematic / lofi / balanced styles.
+   The committed `plans/<slug>.json` files describe each edit as a list of
    `video_adds`: source asset id, in-point (`sourceStartFromInSeconds`),
-   clip duration in frames, 9:16 crop/offset (`width`/`height`/`left`/`top`),
-   and the clip's own audio muted to `-60dB` so only the track plays.
-5. **Render** — the cut plan + track window are composited into the final
-   vertical reel (`Reel5_Phonk_v2.mp4` is a sample output).
+   clip duration in frames, and 9:16 crop/offset
+   (`width`/`height`/`left`/`top`).
+4. **Render** — `tools/export_ffmpeg.py` renders a cut plan locally with
+   ffmpeg (trim + 9:16 scale/crop + concat + track-window audio). No
+   ChatCut render is needed for this path.
 
-**What's actually in this repo:** the beat-detection and render steps run via
-external tooling (a local `librosa` script and a ChatCut composite job) that
-are *not* committed here — only their data outputs (`beats/`, `plans/`,
-`windows/`, `clip_analysis/`) are. The one committed, runnable script is
-`download_clips.sh`, which re-fetches the source clips referenced by the cut
-plans.
+**What's actually in this repo:** the engine (`engine/reel_engine.py`,
+`engine/contact_sheet.py`), the plan tools (`tools/validate_plans.py`,
+`retime_plans.py`, `preview_timeline.py`, `export_ffmpeg.py`,
+`snap_drop.py`, `align_drop.py`), tests, and the data outputs (`beats/`,
+`plans/`, `clip_analysis/`) are committed. Media is **not**: there is no
+`windows/` or `clips/` directory in a fresh clone (both are gitignored and
+the old sample media was purged from history). Seven plans reference a
+`windows/<slug>_19s.mp3` track window that you must supply locally;
+`diabolica` has no window at all and has never been rendered.
+`download_clips.sh` is a legacy helper that re-fetches the original
+17-clip pool from ChatCut using a scraped session cookie and hardcoded
+project/asset IDs — it is not the default path, and removing that
+dependence is on the roadmap.
 
 ## Features
 
@@ -55,53 +63,53 @@ plans.
 - Per-clip shot-boundary and slow-motion detection to avoid cutting mid-shot
 - 9:16 crop/offset baked into each plan for Instagram Reels / TikTok framing
 - Clip audio auto-muted so only the soundtrack plays
-- 8 tracks planned, 7 rendered, reusable against a 17-clip moto footage pool
+- 8 tracks planned, 7 previously rendered, reusable against a 17-clip moto
+  footage pool (media itself does not ship — see below)
+- Local ffmpeg render and an HTML timeline preview; no cloud render needed
 
 ## Tech stack
 
-- **Beat detection:** Python + [`librosa`](https://librosa.org/) (external,
-  not committed — see note above)
-- **Clip analysis:** Python + OpenCV / `scenedetect` (external; outputs
-  committed as `clip_analysis/clips.json`)
-- **Render / composite:** [ChatCut](https://chatcut.io) API
-- **Source fetch:** `bash` + `curl` (`download_clips.sh`)
-- **Media:** `ffmpeg` (implied by any local re-render of the window/clip
-  audio-video; not directly invoked by committed scripts)
+- **Engine:** Python (`engine/reel_engine.py`) + `numpy` (required);
+  [`librosa`](https://librosa.org/), OpenCV and `scenedetect` are optional
+  accelerators with documented fallbacks
+- **Plan tools:** Python standard library only (`tools/`)
+- **Render / media:** `ffmpeg` / `ffprobe` system binaries
+- **Legacy source fetch:** `bash` + `curl` (`download_clips.sh`, ChatCut
+  cookie + hardcoded asset IDs — not the default path)
 
 ## Prerequisites
 
-- `bash`, `curl`
-- A ChatCut account with access to the source project (for `download_clips.sh`
-  and for re-rendering plans)
-- For re-running beat detection / clip analysis yourself (scripts not
-  included): Python 3, `librosa`, `opencv-python`, `scenedetect`, `ffmpeg`
+- Python 3.11+, `ffmpeg` and `ffprobe` on PATH
+- `pip install -r requirements.txt` (numpy; optional accelerators are
+  listed, commented, in that file)
+- Your own track windows and clips for rendering (not committed — see
+  [Media & copyright](#media--copyright)). A ChatCut account is only
+  needed if you use the legacy `download_clips.sh` clip fetch.
 
 ## Install & run
-
-Clone, then re-fetch the source clips (not committed — see
-[Media & copyright](#media--copyright)):
 
 ```bash
 git clone https://github.com/divshettyy/in-vinci.git
 cd in-vinci
+pip install -r requirements.txt
 
-# one-time: get your ChatCut session cookie
-#   DevTools (F12) -> Network -> any request to api.chatcut.io
-#   -> Request Headers -> copy the whole `cookie:` value
-echo 'PASTE_CHATCUT_COOKIE' > cookie.txt   # one line, gitignored, never committed
+# Inspect the committed plans without any media:
+python3 tools/validate_plans.py --report
+python3 tools/preview_timeline.py        # writes timeline.html
 
-bash download_clips.sh   # pulls the 17 source clips into clips/
+# Analyse your own clips + track and build a plan:
+python3 engine/reel_engine.py all --clips clips/ --audio track.mp3 \
+    --length 18 --style phonk --out-dir out/
+
+# Render a committed plan locally (needs clips/ + windows/<slug>_19s.mp3):
+python3 tools/export_ffmpeg.py plans/zora.json --run
 ```
 
-`download_clips.sh` resolves `clips/` and `cookie.txt` relative to its own
-location, so it works from any checkout path. It prints `ok`/`FAIL` per clip;
-a `FAIL` usually means the cookie expired — re-copy it and re-run.
-
-Beat detection, clip analysis, and the final render are run externally
-against this data (see the pipeline diagram above); the JSON outputs in
-`beats/`, `plans/`, `windows/`, and `clip_analysis/` are what those external
-steps produced and are checked in so a plan can be inspected or re-rendered
-without re-running analysis from scratch.
+On a fresh clone the render step will report the exact missing input
+files, because `clips/` and `windows/*.mp3` do not ship with the repo.
+Supply media you own or have rights to, or use the legacy
+`download_clips.sh` (ChatCut session cookie in a gitignored `cookie.txt`)
+to re-fetch the original 17-clip pool.
 
 ## Config
 
@@ -118,23 +126,31 @@ No secrets or environment variables are required beyond the gitignored
 ## Layout
 
 ```
-beats/                  raw librosa beat tracks (tempo + beat timestamps)
+engine/reel_engine.py   analyze / beats / plan / all (offline, local)
+engine/contact_sheet.py timestamped frame sheets for visual review
+tools/                  validate / retime / preview / export_ffmpeg / snap / align
+tests/                  plan, preview and offline-render tests
+beats/                  raw beat tracks (tempo + beat timestamps)
 plans/                  per-track cut plans (<slug>.json) + beat maps (<slug>_beats.json)
-windows/                19s hook-window renders of each track
 clip_analysis/clips.json  source clip profiles (shots, rotation, slow-mo)
-clips/                  source moto clips (gitignored — re-fetch with download_clips.sh)
+windows/                NOT in repo — supply windows/<slug>_19s.mp3 locally
+clips/                  NOT in repo — supply your own clips (gitignored)
 out/                    scratch render output (gitignored)
-download_clips.sh       fetches the 17 source clips from ChatCut
+download_clips.sh       legacy: fetches the 17 source clips from ChatCut
 beats_santafe.json      standalone sample beat map
-track_santafe_19s.mp3   standalone sample track window
-Reel5_Phonk_v2.mp4      sample rendered reel
+requirements.txt        numpy (required) + optional accelerators
 ```
 
 ## Status
 
 8 tracks planned (santafe, diabolica, funkcriminal, funkpower, semcontrole,
-shinigami, zora, addiction); 7 rendered. `clips/` must be re-downloaded
-before a fresh render. See `CHANGELOG.md` for history.
+shinigami, zora, addiction); 7 previously rendered, `diabolica` never
+rendered and has no track window. Committed plans measure a mean
+cut-to-beat offset of about 7–10 ms (`tools/validate_plans.py --report`);
+the drop detector itself was 116–348 ms off-grid on four plans, which is
+why `tools/snap_drop.py` / `align_drop.py` exist. A fresh clone can
+validate and preview plans immediately, but cannot render until you
+supply `clips/` and `windows/*.mp3`. See `CHANGELOG.md` for history.
 
 ## Media & copyright
 
@@ -147,21 +163,27 @@ the MIT license below — supply your own tracks and footage to run the pipeline
 
 ## Tools
 
-- `python3 tools/validate_plans.py` — verifies every cut lands on a beat (≤2 frames) and frame totals/boundaries agree.
+- `python3 tools/validate_plans.py [--report]` — verifies every cut lands on a beat (≤2 frames) and frame totals/boundaries agree; `--report` prints mean/max cut-to-beat offset and pacing per plan.
 - `python3 tools/retime_plans.py [--check]` — removes cumulative frame-rounding drift (was up to ~100 ms late in a reel) by re-deriving clip lengths from the beat-aligned boundaries.
+- `python3 tools/preview_timeline.py` — HTML/SVG timeline of every plan (clips, beat grid, drop marker, per-cut offset).
+- `python3 tools/export_ffmpeg.py plans/<slug>.json [--run]` — local ffmpeg render; without `--run` it prints the ffmpeg script, with `--run` it first lists any missing input files.
+- `python3 engine/reel_engine.py analyze|beats|plan|all` — clip analysis, beat/drop detection and style-based plan generation for your own media.
 
 ## Roadmap
 
-- [ ] Commit the beat-detection and clip-analysis scripts themselves (not
-      just their outputs) so the pipeline is fully reproducible from this repo
-- [ ] Swap the ChatCut-cookie flow in `download_clips.sh` for a proper API
-      token / OAuth flow
-- [x] Add a minimal test/CI stub (plan-schema validation, beat-map sanity
-      checks) — `tools/validate_plans.py` + `tests/`
-- [ ] Parameterize `download_clips.sh`'s project id / asset list instead of
-      hardcoding them
+- [x] Commit the beat-detection and clip-analysis engine itself
+      (`engine/reel_engine.py`), not just its outputs
+- [x] Local ffmpeg render path (`tools/export_ffmpeg.py`) so ChatCut is
+      not required to render
+- [ ] Bundled synthetic demo track/clips so a fresh clone renders
+      end-to-end with zero setup
+- [ ] Remove the ChatCut-cookie dependence in `download_clips.sh`
+      (official API key via environment, or local clips only) and
+      parameterize its hardcoded project id / 17 asset UUIDs
+- [x] Test/CI stub (plan-schema validation, beat-map sanity checks) —
+      `tools/validate_plans.py` + `tests/`
 
 ## License
 
-Code and pipeline data: [MIT](LICENSE). Committed sample media is excluded —
-see [Media & copyright](#media--copyright) above.
+Code and pipeline data: [MIT](LICENSE). Third-party media you supply
+locally is not covered — see [Media & copyright](#media--copyright) above.
