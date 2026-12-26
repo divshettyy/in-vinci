@@ -10,6 +10,7 @@ download_clips.sh (plans store the first 10 hex chars of each asset UUID).
 Usage: python3 tools/export_ffmpeg.py plans/zora.json [--out out/zora.mp4] [--run]
 """
 import argparse
+from fractions import Fraction
 import json
 import os
 import re
@@ -44,21 +45,38 @@ def video_filter(add, idx, fps, in_idx=None):
         f += "scale=%d:%d,crop=%d:%d:%d:%d," % (add["width"], add["height"], W, H, x, y)
     else:
         f += "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d," % (W, H, W, H)
-    return f + "fps=%g,setsar=1[v%d]" % (fps, idx)
+    # Time-based trimming is quantized to source frames before conversion.
+    # Give the final frame a small rounding allowance, then bound each cut
+    # in output frames so a fractional mismatch cannot accumulate over cuts.
+    frames = add["durationInFrames"]
+    return f + (f"fps={fps},tpad=stop_mode=clone:stop=2,trim=end_frame={frames},"
+                f"setpts=N,setsar=1[v{idx}]")
 
 
 def build_command(plan, clips_dir, out, fps=None, assets=None):
     """Return the ffmpeg argv list for `plan`. Raises KeyError on unknown assets."""
     adds = plan["video_adds"]
-    total_frames = plan.get("total_frames")
-    if total_frames is None:
-        total_frames = sum(int(a["durationInFrames"]) for a in adds)
-    if not fps:
+    if not adds or any(type(a.get("durationInFrames")) is not int or a["durationInFrames"] < 1
+                       for a in adds):
+        raise ValueError("every cut must have a positive integer frame count")
+    total_frames = sum(a["durationInFrames"] for a in adds)
+    if plan.get("total_frames") is not None and plan["total_frames"] != total_frames:
+        raise ValueError("total_frames does not match the sum of the cuts")
+    # The recorded window can be rounded to centiseconds. Infer an integer
+    # rate only for legacy plans with no explicit timebase.
+    if fps is None:
+        fps = plan.get("fps")
+    if fps is None:
         length_s = plan.get("length_s")
+        fps = DEFAULT_FPS
         if length_s and float(length_s) > 0 and total_frames:
             fps = round(total_frames / float(length_s)) or DEFAULT_FPS
-        else:
-            fps = plan.get("fps") or DEFAULT_FPS
+    try:
+        fps = Fraction(str(fps)).limit_denominator(100000)
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError("invalid frame rate, expected a positive number or ratio") from exc
+    if fps <= 0 or fps.numerator > 2**31 - 1:
+        raise ValueError("frame rate is outside the supported range")
     if assets is None:
         assets = asset_map()
     file_idx, files, filters = {}, [], []
@@ -88,7 +106,7 @@ def build_command(plan, clips_dir, out, fps=None, assets=None):
         filters_af.append("afade=t=out:st=%.3f:d=%.3f" % (max(0.0, length - fade), fade))
     af = ["-af", ",".join(filters_af)] if filters_af else []
     cmd += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "%d:a" % m]
-    cmd += af + ["-t", "%.3f" % length, "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    cmd += af + ["-r", str(fps), "-t", "%.3f" % length, "-c:v", "libx264", "-pix_fmt", "yuv420p",
                  "-crf", "18", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
     return cmd
 
@@ -115,6 +133,9 @@ def main(argv):
     clips_dir = os.path.join(ROOT, "clips")
     try:
         cmd = build_command(plan, clips_dir, out)
+    except ValueError as exc:
+        print("invalid plan: %s" % exc, file=sys.stderr)
+        return 1
     except KeyError as e:
         print("unknown asset id %s (not in download_clips.sh)" % e, file=sys.stderr)
         return 1

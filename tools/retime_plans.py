@@ -13,6 +13,7 @@ Usage: python3 tools/retime_plans.py [--check] [plans_dir]
 """
 import glob
 import json
+import math
 import os
 import sys
 import tempfile
@@ -22,12 +23,35 @@ FPS = 30.0
 
 def retime(plan, fps=FPS):
     """Return new per-clip frame counts, or None if the plan can't be retimed."""
+    def finite(value):
+        return (type(value) in (int, float) and abs(value) <= sys.float_info.max
+                and math.isfinite(value))
+
+    if not isinstance(plan, dict) or not finite(fps) or fps <= 0:
+        return None
     bounds = plan.get("boundaries_s")
     adds = plan.get("video_adds") or []
-    total = plan.get("total_frames") or sum(a["durationInFrames"] for a in adds)
-    if not bounds or len(bounds) < len(adds):
+    if not isinstance(adds, list) or not adds or not all(isinstance(a, dict) for a in adds):
         return None
-    edges = [0] + [int(round(b * fps)) for b in bounds[1:len(adds)]] + [int(total)]
+    if not isinstance(bounds, list) or len(bounds) not in (len(adds), len(adds) + 1):
+        return None
+    total = plan.get("total_frames")
+    if total is None:
+        lengths = [a.get("durationInFrames") for a in adds]
+        if not all(type(d) is int and d > 0 for d in lengths):
+            return None
+        total = sum(lengths)
+    if not finite(total) or total <= 0 or total != int(total):
+        return None
+    if not all(finite(b) for b in bounds):
+        return None
+    # The last boundary may be implicit. Check it too when supplied.
+    if bounds[0] != 0 or any(a >= b for a, b in zip(bounds, bounds[1:])):
+        return None
+    ticks = [b * fps for b in bounds[1:len(adds)]]
+    if not all(finite(t) for t in ticks):
+        return None
+    edges = [0] + [round(t) for t in ticks] + [int(total)]
     durs = [edges[i + 1] - edges[i] for i in range(len(adds))]
     if any(d < 1 for d in durs):
         return None
