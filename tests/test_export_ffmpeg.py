@@ -36,6 +36,24 @@ class Export(unittest.TestCase):
         self.assertIn("trim=start=2.000:duration=1.000", f)
         self.assertIn("scale=1166:2074,crop=1080:1920:43:77", f)
 
+    def test_frame_totals_and_cut_lengths_are_checked_before_encoding(self):
+        for value in (0, -1, 1.5, False, "30", None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "integer frame"):
+                ef.build_command({"video_adds": [{"assetId": "a", "durationInFrames": value}]},
+                                 "clips", "out.mp4", assets={"a": "a.mp4"})
+        with self.assertRaisesRegex(ValueError, "sum of the cuts"):
+            ef.build_command({"total_frames": 50,
+                              "video_adds": [{"assetId": "a", "durationInFrames": 49}]},
+                             "clips", "out.mp4", assets={"a": "a.mp4"})
+
+    def test_muse_loudnorm_and_fade_remain_composed(self):
+        plan = {"fps": 30, "video_adds": [{"assetId": "a", "durationInFrames": 60}],
+                "audio_add": {"loudnorm": True, "audioFadeOut": 0.5}}
+        command = ef.build_command(plan, "clips", "out.mp4", assets={"a": "a.mp4"})
+        self.assertEqual(command[command.index("-af") + 1],
+                         "loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=1.500:d=0.500")
+        self.assertEqual(command[command.index("-r") + 1], "30")
+
     def test_unknown_asset(self):
         plan = {"video_adds": [{"assetId": "zzzz", "durationInFrames": 3}], "total_frames": 3,
                 "length_s": 0.1, "window": "w.mp3"}
@@ -51,6 +69,23 @@ class Export(unittest.TestCase):
             fc = cmd[cmd.index("-filter_complex") + 1]
             self.assertIn("fps=30,", fc)
             self.assertEqual(cmd[cmd.index("-t") + 1], "1.000")
+
+    def test_explicit_rate_takes_priority_over_rounded_window(self):
+        for rate in (30000 / 1001, "30000/1001"):
+            plan = {"video_adds": [{"assetId": "a", "durationInFrames": 3000}],
+                    "length_s": 100.1, "fps": rate}
+            cmd = ef.build_command(plan, "clips", "o.mp4", assets={"a": "a.mp4"})
+            self.assertIn("fps=30000/1001,", cmd[cmd.index("-filter_complex") + 1])
+            self.assertEqual(cmd[cmd.index("-t") + 1], "100.100")
+            forced = ef.build_command(plan, "clips", "o.mp4", fps=25, assets={"a": "a.mp4"})
+            self.assertEqual(forced[forced.index("-t") + 1], "120.000")
+
+    def test_invalid_explicit_rate_is_rejected(self):
+        for rate in (False, 0, -3, "0/1", "25/0", "nan", float("inf"), "bad"):
+            with self.subTest(rate=rate), self.assertRaisesRegex(ValueError, "frame rate"):
+                ef.build_command({"video_adds": [{"assetId": "a", "durationInFrames": 2}],
+                                  "length_s": 1, "fps": rate}, "clips", "o.mp4",
+                                 assets={"a": "a.mp4"})
 
     def test_deduplicates_repeated_source_inputs(self):
         assets = {"aaaa": "a.mp4", "bbbb": "b.mp4"}
