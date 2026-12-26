@@ -9,6 +9,15 @@ with every cut landing on a detected beat.
 
 Preview the included cut plans with `python3 tools/preview_timeline.py`. Open `timeline.html` to inspect clip boundaries, beat markers and the drop before rendering any footage.
 
+**One click:** `python3 tools/one_click.py --demo` generates synthetic demo
+media (click track + test-pattern clips, no copyrighted material) and runs
+the whole pipeline as a dry run — beat/drop detection, clip ranking, cut
+plan, the other three styles as alternates, caption suggestion, and the
+exact ffmpeg render command (with loudness normalization) in `render.sh`.
+Add `--render` to produce the 9:16 MP4. For your own media:
+`python3 tools/one_click.py --track track.mp3 --clips clips/ --style phonk --render`
+(only use tracks/clips you own or have rights to).
+
 ## Pipeline
 
 ```
@@ -97,6 +106,10 @@ pip install -r requirements.txt
 python3 tools/validate_plans.py --report
 python3 tools/preview_timeline.py        # writes timeline.html
 
+# One click (dry run by default; --render writes the MP4):
+python3 tools/one_click.py --demo
+python3 tools/one_click.py --track track.mp3 --clips clips/ --style phonk --render
+
 # Analyse your own clips + track and build a plan:
 python3 engine/reel_engine.py all --clips clips/ --audio track.mp3 \
     --length 18 --style phonk --out-dir out/
@@ -128,7 +141,7 @@ No secrets or environment variables are required beyond the gitignored
 ```
 engine/reel_engine.py   analyze / beats / plan / all (offline, local)
 engine/contact_sheet.py timestamped frame sheets for visual review
-tools/                  validate / retime / preview / export_ffmpeg / snap / align
+tools/                  one_click / validate / retime / preview / export_ffmpeg / snap / align
 tests/                  plan, preview and offline-render tests
 beats/                  raw beat tracks (tempo + beat timestamps)
 plans/                  per-track cut plans (<slug>.json) + beat maps (<slug>_beats.json)
@@ -168,6 +181,7 @@ the MIT license below — supply your own tracks and footage to run the pipeline
 - `python3 tools/preview_timeline.py` — HTML/SVG timeline of every plan (clips, beat grid, drop marker, per-cut offset).
 - `python3 tools/export_ffmpeg.py plans/<slug>.json [--run]` — local ffmpeg render; without `--run` it prints the ffmpeg script, with `--run` it first lists any missing input files.
 - `python3 engine/reel_engine.py analyze|beats|plan|all` — clip analysis, beat/drop detection and style-based plan generation for your own media.
+- `python3 tools/one_click.py --demo|--track T --clips DIR [--style S] [--render]` — one-click pipeline: analysis + beats + plan + 3 alternate styles + caption suggestion; dry-run by default, `--render` writes the loudness-normalized 9:16 MP4 locally (no ChatCut/cookies).
 
 ## Roadmap
 
@@ -175,8 +189,8 @@ the MIT license below — supply your own tracks and footage to run the pipeline
       (`engine/reel_engine.py`), not just its outputs
 - [x] Local ffmpeg render path (`tools/export_ffmpeg.py`) so ChatCut is
       not required to render
-- [ ] Bundled synthetic demo track/clips so a fresh clone renders
-      end-to-end with zero setup
+- [x] Synthetic demo track/clips generated locally (`tools/one_click.py
+      --demo`) so a fresh clone runs end-to-end with zero setup
 - [ ] Remove the ChatCut-cookie dependence in `download_clips.sh`
       (official API key via environment, or local clips only) and
       parameterize its hardcoded project id / 17 asset UUIDs

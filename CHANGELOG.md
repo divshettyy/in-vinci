@@ -3,6 +3,15 @@
 All notable changes to in-vinci (beat-synced phonk moto reel maker).
 
 ## [Unreleased]
+### Added (2026-12-26)
+- `tools/one_click.py`: one-click pipeline — `--track` + `--clips` (or
+  `--demo` for locally generated synthetic click track + test-pattern clips)
+  -> beat/drop detection, clip ranking, cut plan, the other three styles as
+  alternates, caption suggestion, and a dry-run ffmpeg render script;
+  `--render` writes the loudness-normalized (`loudnorm=-14 LUFS`) 9:16 MP4.
+  Local only: no ChatCut, no cookies, no network. Missing inputs are listed
+  exactly. `tools/export_ffmpeg.py` gained optional `loudnorm` audio.
+  7 new tests, including a synthetic 120 BPM demo dry-run.
 ### Added (2026-12-03)
 - `validate_plans.py` now fails plans whose reel outruns the beat map's audio window (after the start offset) or that use a negative `sourceStartFromInSeconds`. 3 new tests.
 ### Added

@@ -1,7 +1,9 @@
 # in-vinci dependencies
 #
-# The tools in tools/ (validate_plans, retime_plans, preview_timeline,
-# export_ffmpeg, snap_drop, align_drop) use only the Python standard library.
+# The tools in tools/ (one_click, validate_plans, retime_plans,
+# preview_timeline, export_ffmpeg, snap_drop, align_drop) use only the
+# Python standard library. one_click also runs engine/reel_engine.py,
+# so it needs numpy (below) and ffmpeg/ffprobe.
 # They also need the system binaries ffmpeg/ffprobe for rendering/probing.
 #
 # engine/reel_engine.py requires numpy; without it the engine exits.
